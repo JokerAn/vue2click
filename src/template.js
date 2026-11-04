@@ -113,6 +113,7 @@ function buildTemplateIndex(text, buildExpressionIndex) {
     const close = node.loc.source.lastIndexOf(`</${node.tag}`)
     blocks.push({
       tag: node.tag, lang: lang?.value?.content, external,
+      setup: node.tag === 'script' && node.props.some(prop => prop.type === NodeTypes.ATTRIBUTE && prop.name === 'setup'),
       start: node.loc.start.offset + opening[0].length,
       end: close >= opening[0].length ? node.loc.start.offset + close : node.loc.end.offset
     })

@@ -73,6 +73,51 @@ function componentOptions(index) {
   return assignment && localObject(index, assignment.expression)
 }
 
+function setupMacros(index) {
+  const macros = { props: [], emits: [], models: [] }
+  const blocks = index.blocks.filter(block => block.setup && !block.external)
+  function collect(expression, statement) {
+    const call = unwrap(expression)
+    if (!call || !ts.isCallExpression(call) || !ts.isIdentifier(call.expression)) {
+      return
+    }
+    const name = call.expression.text
+    if (name === 'withDefaults') {
+      const props = unwrap(call.arguments[0])
+      if (props && ts.isCallExpression(props) && ts.isIdentifier(props.expression) && props.expression.text === 'defineProps') {
+        macros.props.push({ call: props, defaults: unwrap(call.arguments[1]) })
+      }
+    } else if (name === 'defineProps') {
+      macros.props.push({ call })
+    } else if (name === 'defineEmits') {
+      macros.emits.push(call)
+    } else if (name === 'defineModel') {
+      const first = unwrap(call.arguments[0])
+      const named = first && ts.isStringLiteral(first)
+      if (first && !named && !ts.isObjectLiteralExpression(first)) {
+        return
+      }
+      macros.models.push({
+        name: named ? first.text : 'modelValue', node: named ? first : call.expression,
+        options: unwrap(call.arguments[named ? 1 : 0]), type: call.typeArguments?.[0], statement
+      })
+    }
+  }
+  for (const statement of index.root.statements) {
+    if (!blocks.some(block => statement.getStart(index.root) >= block.start && statement.end <= block.end)) {
+      continue
+    }
+    if (ts.isVariableStatement(statement)) {
+      for (const declaration of statement.declarationList.declarations) {
+        collect(declaration.initializer, statement)
+      }
+    } else if (ts.isExpressionStatement(statement)) {
+      collect(statement.expression, statement)
+    }
+  }
+  return macros
+}
+
 function componentRegistration(index, tag) {
   if (isHTMLTag(tag) || isSVGTag(tag) || isMathMLTag(tag) || ['component', 'slot', 'template', 'transition', 'transition-group', 'keep-alive', 'teleport', 'suspense'].includes(tag.toLowerCase())) return null
   const options = componentOptions(index)
@@ -190,21 +235,23 @@ function propDeclaration(index, options, name) {
   const optionsProp = inDeclaration(initializer(property(options, 'props')))
   if (optionsProp) return optionsProp
   if (!index.scriptSetup) return null
-  let found = null
-  function visit(node) {
-    if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'defineProps') {
-      found = inDeclaration(node.arguments[0]) || found
-      let type = node.typeArguments?.[0]
-      if (type && ts.isTypeReferenceNode(type) && ts.isIdentifier(type.typeName)) {
-        const declaration = topDeclaration(index, type.typeName.text)
-        type = declaration && (ts.isTypeAliasDeclaration(declaration) ? declaration.type : declaration)
-      }
-      found = inDeclaration(type) || found
+  const macros = setupMacros(index)
+  for (const { call } of macros.props) {
+    const runtime = inDeclaration(call.arguments[0])
+    if (runtime) {
+      return runtime
     }
-    ts.forEachChild(node, visit)
+    let type = call.typeArguments?.[0]
+    if (type && ts.isTypeReferenceNode(type) && ts.isIdentifier(type.typeName)) {
+      const declaration = topDeclaration(index, type.typeName.text)
+      type = declaration && (ts.isTypeAliasDeclaration(declaration) ? declaration.type : declaration)
+    }
+    const typed = inDeclaration(type)
+    if (typed) {
+      return typed
+    }
   }
-  visit(index.root)
-  return found
+  return macros.models.find(model => camelize(model.name) === camelize(name))?.node || null
 }
 
 async function findComponentDefinition(index, offset, context) {
@@ -276,19 +323,19 @@ async function componentProps(index, tag, context) {
     }
     collect(initializer(property(component.options, 'props')))
     if (component.index.scriptSetup) {
-      function visit(node) {
-        if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'defineProps') {
-          collect(node.arguments[0])
-          let type = node.typeArguments?.[0]
-          if (type && ts.isTypeReferenceNode(type) && ts.isIdentifier(type.typeName)) {
-            const declaration = topDeclaration(component.index, type.typeName.text)
-            type = declaration && (ts.isTypeAliasDeclaration(declaration) ? declaration.type : declaration)
-          }
-          collect(type)
+      const macros = setupMacros(component.index)
+      for (const { call } of macros.props) {
+        collect(call.arguments[0])
+        let type = call.typeArguments?.[0]
+        if (type && ts.isTypeReferenceNode(type) && ts.isIdentifier(type.typeName)) {
+          const declaration = topDeclaration(component.index, type.typeName.text)
+          type = declaration && (ts.isTypeAliasDeclaration(declaration) ? declaration.type : declaration)
         }
-        ts.forEachChild(node, visit)
+        collect(type)
       }
-      visit(component.index.root)
+      for (const model of macros.models) {
+        names.add(model.name)
+      }
     }
     return [...names].filter(name => /^[A-Za-z_$][\w$-]*$/.test(name))
   } catch {
@@ -298,5 +345,5 @@ async function componentProps(index, tag, context) {
 
 module.exports = {
   findComponentDefinition, componentProps, componentOptions, componentRegistration,
-  resolveComponent, property, initializer, localObject, propDeclaration, key
+  resolveComponent, property, initializer, localObject, propDeclaration, key, setupMacros
 }

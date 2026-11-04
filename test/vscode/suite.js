@@ -9,6 +9,13 @@ const vscode = require('vscode')
 const { grammarRegistry, tokens } = require('../helpers/grammar')
 
 async function run() {
+  if (process.env.VUECLICK_VUE3_TEST_ONLY === '1') {
+    const extension = vscode.extensions.getExtension('jokeran.vueClick')
+    assert.ok(extension, 'development extension must be registered')
+    await extension.activate()
+    await require('./vue3-compat').runVue3Compat(process.env.VUECLICK_TEST_WORKSPACE)
+    return
+  }
   if (process.env.VUECLICK_READ_TEST_ONLY === '1') {
     const extension = vscode.extensions.getExtension('jokeran.vueClick')
     assert.ok(extension, 'development extension must be registered')
@@ -227,6 +234,7 @@ export default {
   await require('./path-consistency').runPathConsistency(directory)
   await require('./operation-acceptance').runOperationAcceptance(directory)
   await require('./regressions').runRegressions(directory)
+  await require('./vue3-compat').runVue3Compat(directory)
   console.log(`VueClick extension-host checks passed on VS Code ${vscode.version}`)
 }
 

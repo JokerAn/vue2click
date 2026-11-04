@@ -24,6 +24,42 @@
     ],
     "description": "Vue 2 Options API 单文件组件"
   },
+  "Vue 3 component": {
+    "prefix": ["vbase3", "vue3"],
+    "context": "root",
+    "body": [
+      "<template>",
+      "  <div class=\"${1:component}\">",
+      "    $0",
+      "  </div>",
+      "</template>",
+      "",
+      "<script setup>",
+      "</script>",
+      "",
+      "<style scoped>",
+      "</style>"
+    ],
+    "description": "Vue 3 script setup 单文件组件"
+  },
+  "Vue 3 TypeScript component": {
+    "prefix": ["vbase3ts", "vue3ts"],
+    "context": "root",
+    "body": [
+      "<template>",
+      "  <div class=\"${1:component}\">",
+      "    $0",
+      "  </div>",
+      "</template>",
+      "",
+      "<script setup lang=\"ts\">",
+      "</script>",
+      "",
+      "<style scoped>",
+      "</style>"
+    ],
+    "description": "Vue 3 TypeScript script setup 单文件组件"
+  },
   "Vue data": {
     "prefix": "vdata",
     "context": "script",

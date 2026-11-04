@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.23.0
+
+- 新增 Vue 3 `script setup` 轻量兼容：`defineEmits` 的运行时、调用签名及命名元组事件提示，保留参数类型与 JSDoc，支持明确的导入类型。
+- `withDefaults(defineProps<Props>(), { ... })` 提示静态默认值，保留原始必填约束；`defineModel` 提供默认/具名模型属性、字面量选项和对应 `update:` 事件，支持 `v-model` 定义跳转。
+- 修复带冒号事件名的补全替换范围、camel/kebab 事件去重与悬停；从模板解析结果判断已绑定事件，避免把字符串内容或同名 prop 当作事件。
+- 新增 `vue3` / `vbase3` 和 `vue3ts` / `vbase3ts` 组件片段，`script setup` 中过滤 Options API 片段；宏识别限制在真实 setup 块的直接声明，排除注释和嵌套函数中的同名调用。
+- 增加真实 Vue 3.5.43 项目、未保存契约刷新、真实 VS Code 扩展宿主回归，保留 Vue 2.7 的验证与开发依赖。
+
 ## 0.22.2
 
 - 修复普通 JavaScript、JSX、TypeScript、TSX 符号与内置语言服务重复提供定义跳转的问题，保留指向 Vue 组件的直接导入与转导出跳转。

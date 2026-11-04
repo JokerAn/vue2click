@@ -1,9 +1,9 @@
 {
   "name": "vueClick",
   "displayName": "vueClick",
-  "description": "独立 Vue 2 编辑支持：高亮、跳转、类型补全、悬停、引用与重命名",
+  "description": "Vue 2 优先的独立编辑支持，兼容 Vue 3 常用 script setup：高亮、跳转、补全与悬停",
   "icon": "icon.png",
-  "version": "0.22.2",
+  "version": "0.23.0",
   "publisher": "jokeran",
   "author": "jokeran",
   "license": "MIT",
@@ -184,7 +184,7 @@
           "type": "boolean",
           "default": true,
           "scope": "resource",
-          "description": "在 Vue 文件的相应位置提供 Vue 2 组件、选项和模板指令片段。"
+          "description": "在 Vue 文件的相应位置提供 Vue 2 / Vue 3 组件、Options API 选项和模板指令片段。"
         }
       }
     }
@@ -217,6 +217,7 @@
     "vscode-languageserver-textdocument": "1.0.12",
     "vscode-oniguruma": "2.0.1",
     "vscode-textmate": "9.2.0",
-    "vue": "2.7.16"
+    "vue": "2.7.16",
+    "vue3": "npm:vue@3.5.43"
   }
 }

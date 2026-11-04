@@ -55,13 +55,13 @@ function templateContext(index, offset) {
     return { kind: 'value', tag: match[1], name: value[1].replace(/^(?:v-bind:|:)/, ''), bound: /^(?:v-bind:|:)/.test(value[1]),
       prefix: content, start: offset - content.length, end: closing >= offset ? closing : offset }
   }
-  const attribute = /(?:\s|^)(@|v-on:|:|v-bind:)?([\w-]*)$/.exec(before)
+  const attribute = /(?:\s|^)(@|v-on:|:|v-bind:)?([\w:-]*)$/.exec(before)
   if (!attribute) {
     return null
   }
   return { kind: attribute[1] === '@' || attribute[1] === 'v-on:' ? 'event' : 'prop', tag: match[1],
     prefix: attribute[2], start: offset - attribute[2].length,
-    end: offset + /^[\w-]*/.exec(index.text.slice(offset))[0].length }
+    end: offset + /^[\w:-]*/.exec(index.text.slice(offset))[0].length }
 }
 
 function metadataCompletions(index, offset, info, context = templateContext(index, offset)) {
@@ -78,16 +78,10 @@ function metadataCompletions(index, offset, info, context = templateContext(inde
   }
   const entries = context.kind === 'event' ? info.events : info.props
   const tag = index.tags.find(tag => offset >= tag.start && offset <= tag.end)
-  const eventPattern = /(?:\s)(?:@|v-on:)([\w-]+)/g
-  const rawTag = tag ? index.text.slice(tag.start, tag.end) : ''
-  const used = context.kind === 'event'
-    ? new Set([...rawTag.matchAll(eventPattern)].filter(match => {
-      const end = tag.start + match.index + match[0].length
-      const start = end - match[1].length
-      return offset < start || offset > end
-    }).map(match => match[1]))
-    : new Set((tag?.attributes || []).filter(attribute => offset < attribute.start || offset > attribute.end).map(attribute => attribute.name))
-  return entries.filter(entry => !used.has(entry.name) && !used.has(kebab(entry.name))).map(entry => ({
+  const used = new Set(index.templateReferences.filter(reference => reference.kind === context.kind &&
+    reference.start >= tag?.start && reference.end <= tag?.end &&
+    (offset < reference.start || offset > reference.end)).map(reference => kebab(reference.name)))
+  return entries.filter(entry => !used.has(kebab(entry.name))).map(entry => ({
     name: context.kind === 'event' ? entry.name : kebab(entry.name), kind: context.kind === 'event' ? 'method' : 'property',
     detail: context.kind === 'event' ? entry.signature || entry.name : propDetail(entry), documentation: entry.documentation,
     replacementSpan
@@ -99,7 +93,7 @@ function metadataHover(index, offset, info) {
   if (!reference || !info) {
     return null
   }
-  const entry = reference.kind === 'event' ? info.events.find(event => event.name === reference.name) :
+  const entry = reference.kind === 'event' ? info.events.find(event => kebab(event.name) === kebab(reference.name)) :
     info.props.find(prop => camel(prop.name) === camel(reference.name || ''))
   if (!entry) {
     return reference.kind === 'component' && info.documentation ? { text: info.documentation,

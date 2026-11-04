@@ -22,6 +22,7 @@ async function main() {
         VUECLICK_READ_TEST_ONLY: process.env.VUECLICK_READ_TEST_ONLY || '',
         VUECLICK_PATH_TEST_ONLY: process.env.VUECLICK_PATH_TEST_ONLY || '',
         VUECLICK_OPERATION_TEST_ONLY: process.env.VUECLICK_OPERATION_TEST_ONLY || '',
+        VUECLICK_VUE3_TEST_ONLY: process.env.VUECLICK_VUE3_TEST_ONLY || '',
         VUECLICK_TEST_FILE: process.env.VUECLICK_TEST_FILE || ''
       },
       launchArgs: [

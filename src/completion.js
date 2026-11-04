@@ -157,7 +157,7 @@ function completionContext(index, text, offset, settings = {}) {
     }
     const items = settings.members !== false ? instanceCompletions(index, offset).map(item => ({ ...item, ...range })) : []
     const line = text.slice(text.lastIndexOf('\n', range.start - 1) + 1, range.start)
-    if (settings.snippets !== false && /^\s*$/.test(line)) {
+    if (settings.snippets !== false && !block.setup && /^\s*$/.test(line)) {
       items.push(...snippetItems('script', range))
     }
     return { items }

@@ -2,7 +2,7 @@
 
 [返回扩展介绍](../README.md)
 
-一个面向 Vue 2 日常开发的独立 VS Code 扩展。提供单文件组件高亮、快速定义跳转、代码片段，以及 Vue/TypeScript 语义补全、自动导入、类型检查、悬停、参数提示、引用与重命名。支持成员大纲、常见静态 mixin/全局/Vuex/`$refs`/事件关系，以及 HTML/CSS 编辑辅助。不依赖 Vetur 或 Vue - Official。
+一个面向 Vue 2 日常开发、轻量兼容 Vue 3 常用 `script setup` 的独立 VS Code 扩展。提供单文件组件高亮、快速定义跳转、代码片段，以及 Vue/TypeScript 语义补全、自动导入、类型检查、悬停、参数提示、引用与重命名。支持成员大纲、常见静态 mixin/全局/Vuex/`$refs`/事件关系，以及 HTML/CSS 编辑辅助。不依赖 Vetur 或 Vue - Official。
 
 ## 日常使用场景
 
@@ -41,7 +41,7 @@ JSDoc 有独立语法回退：即便关闭项目语言服务，明确可定位�
 
 常量数组提示只读取字符串、数字、布尔值、`null`、`undefined` 和空槽组成的字面量数组，并跟随本地变量、简单 ESM 导入和 Vue `data` 别名。固定数字索引显示单项，动态索引显示声明时完整映射。数组发生明确的下标赋值、重赋值或 `push` 等修改时放弃提示；展开、嵌套、函数调用、计算表达式及无法唯一确定的函数传参也不猜测。函数传参只在同文件顶层函数、所有可解析直接调用都传入同一数组时生效。
 
-组件契约优先读取组件源码，支持接口继承、类型别名与无冲突交叉类型、普通/type-only 导入、重命名与转导出，以及属性字面量别名。保留 `extends` / `mixins`、运行时 `validator: value => ['a', 'b'].includes(value)` 和 `@type` 字面量联合；不执行验证函数。解析有深度和工作量上限，冲突或无法确定的类型不生成候选值。复杂泛型、utility/mapped/conditional 类型和 `withDefaults` 不在这条静态契约路径中，项目语义服务仍可按自己的类型能力提供结果。
+组件契约优先读取组件源码，支持接口继承、类型别名与无冲突交叉类型、普通/type-only 导入、重命名与转导出，以及属性字面量别名。保留 `extends` / `mixins`、运行时 `validator: value => ['a', 'b'].includes(value)` 和 `@type` 字面量联合；不执行验证函数。`withDefaults` 的直接对象默认值、`defineEmits` 的明确事件签名及 `defineModel` 的模型声明也参与提示。解析有深度和工作量上限，冲突或无法确定的类型不生成候选值。复杂泛型、utility/mapped/conditional 类型不在这条静态契约路径中，项目语义服务仍可按自己的类型能力提供结果。
 
 项目和组件库可在 `package.json` 的 `vetur.tags` / `vetur.attributes` 提供 JSON 元数据，支持属性、字面量选项及 `type: "event"` 事件。组件源码无法定位时使用这些数据；元数据内部按“项目声明 > 已安装包自带数据 > 内置兜底”的顺序选择。异常条目单独忽略，数字、布尔和字符串选项保留区别。Element UI 2 的常见组件及 Vue Router 3 只有有限基础兜底；没有新增 NutUI/Vant 专用清单。组件库信息优先来自其实际安装版本自带的数据。示例与边界见 [组件契约与元数据](component-contracts.md)。
 
@@ -58,12 +58,14 @@ JSDoc 有独立语法回退：即便关闭项目语言服务，明确可定位�
 | 位置 | 前缀 | 内容 |
 | --- | --- | --- |
 | 空 Vue 文件 | `vbase`、`vue2` | Vue 2 Options API 单文件组件 |
+| 空 Vue 文件 | `vbase3`、`vue3` | Vue 3 JavaScript `script setup` 单文件组件 |
+| 空 Vue 文件 | `vbase3ts`、`vue3ts` | Vue 3 TypeScript `script setup` 单文件组件 |
 | 脚本代码 | `vdata`、`vmethods`、`vcomputed`、`vwatch`、`vprops` | 常用选项 |
 | 脚本代码 | `vcreated`、`vmounted` | 生命周期 |
 | 模板标签属性 | `vif`、`velse`、`vfor`、`vmodel` | 条件、循环及双向绑定 |
 | 模板标签属性 | `vbind`、`von`、`vslot` | 属性、事件及插槽（`vslot` 需要 Vue 2.6+） |
 
-片段按所在区域提供，不会把 `vdata` 放进样式、注释和字符串。
+片段按所在区域提供，不会把 `vdata` 放进样式、注释、字符串和 `script setup`。同一文件同时存在普通脚本和 setup 脚本时，普通脚本仍保留 Options API 片段。
 
 - `this.` 和直接的 `this` 别名后，提示当前组件明确声明的 `data`、`props`、`computed`、`methods` 及 `setup()` 返回成员；嵌套普通函数或对象中的 `this` 不借用外层组件成员。
 - 模板插值和指令表达式中提示组件成员及 `v-for` / 插槽局部变量；局部变量优先。`user.` 等深层对象属性不做类型推断。
@@ -75,7 +77,7 @@ JSDoc 有独立语法回退：即便关闭项目语言服务，明确可定位�
 
 ## 独立安装与设置
 
-通过 VS Code 扩展面板的「从 VSIX 安装」选择 `vueClick-0.21.3.vsix`，重新加载窗口后即可使用。仅依赖 VS Code 自带的基础语法，不需要安装 Vetur 或 Vue - Official。若原来安装过其他 Vue 语言扩展，在当前工作区禁用后重新加载窗口，即可独立使用本扩展。
+通过 VS Code 扩展面板的「从 VSIX 安装」选择对应版本的 VSIX，重新加载窗口后即可使用。仅依赖 VS Code 自带的基础语法，不需要安装 Vetur 或 Vue - Official。若原来安装过其他 Vue 语言扩展，在当前工作区禁用后重新加载窗口，即可独立使用本扩展。
 
 定义跳转、补全、片段和交互式语言服务默认开启。项目诊断默认关闭，避免打开 Vue 文件时自动冷启动整项目分析；需要自动诊断时可按工作区开启：
 
@@ -138,7 +140,7 @@ export default {
 - 点击 `AddressTab`（包括闭合标签或 `<address-tab>` 写法），跳到注册的子组件文件中的定义。
 - 点击左侧 `address-params`，跳到子组件的 `props` 中的 `addressParams`，支持对象形式和字符串数组形式；驼峰、短横线形式会匹配。
 - 点击右侧 `addressParams` 或 `saveDraftF`，跳到父组件的属性或方法定义。
-- 点击 `v-model` 指令，跳到子组件对应的 prop：Vue 2 默认 `value` 或自定义 `model.prop`；声明了 `modelValue` 的组件也支持。`v-model:foo` 的 `foo` 跳到该 prop。
+- 点击 `v-model` 指令，跳到子组件对应的 prop：Vue 2 默认 `value` 或自定义 `model.prop`；声明了 `modelValue` 的组件也支持。`v-model:foo` 的 `foo` 跳到该 prop。使用 `defineModel()` 时默认模型跳到宏名，具名模型跳到 `defineModel('foo')` 的字符串声明；该快速跳转不依赖项目语言服务开关。
 
 组件解析支持 `components: { AddressTab }`、重命名注册、字符串键、本文件组件变量、`Vue.extend` / `defineComponent`、静态 `() => import(...)` / `defineAsyncComponent(...)` / `require(...)`，以及明确的默认、命名和 `export *` 转导出。普通 Options API 的导入需要在 `components` 中注册；`<script setup>` 的组件导入可直接用于标签。子组件的运行时 `defineProps`、直接类型声明和本文件接口/类型别名也支持定位。
 

@@ -1,7 +1,7 @@
 'use strict'
 
 const ts = require('typescript')
-const { componentRegistration, resolveComponent, property, initializer, localObject, key } = require('./components')
+const { componentRegistration, resolveComponent, property, initializer, localObject, key, setupMacros } = require('./components')
 const { thisOwner } = require('./resolver')
 const { createTypeResolver } = require('./component-types')
 const { describeSlots } = require('./slots')
@@ -62,12 +62,30 @@ function validatorValues(node) {
   })
 }
 
+function propType(node, root) {
+  if (!node) {
+    return 'unknown'
+  }
+  const nodes = ts.isArrayLiteralExpression(node) ? node.elements : [node]
+  return nodes.map(value => {
+    const text = value.getText(root)
+    return ts.isIdentifier(value)
+      ? ({ String: 'string', Number: 'number', Boolean: 'boolean', Object: 'object', Array: 'array', Function: 'function' })[text] || text
+      : text
+  }).join(' | ')
+}
+
 async function describeComponent(index, options, context) {
   const props = new Map()
   const events = new Map()
   const visited = new Set()
   const types = createTypeResolver(context)
-  async function addProps(declaration, source) {
+  async function addProps(declaration, source, defaults) {
+    const defaultSource = source
+    if (defaults && (!ts.isObjectLiteralExpression(defaults) ||
+      defaults.properties.some(prop => ts.isSpreadAssignment(prop) || key(prop) === null))) {
+      defaults = undefined
+    }
     declaration = localObject(source, declaration) || declaration
     if (declaration && ts.isArrayLiteralExpression(declaration)) {
       for (const entry of declaration.elements.filter(ts.isStringLiteral)) {
@@ -89,14 +107,10 @@ async function describeComponent(index, options, context) {
         const typeNode = entry.type || initializer(property(runtime, 'type')) || entry.initializer
         const assertion = typeNode && ts.isAsExpression(typeNode) ? typeNode.type : null
         const contract = assertion && ts.isTypeReferenceNode(assertion) && assertion.typeArguments?.[0]
-        const rawType = contract?.getText(source.root) || typeNode?.getText(source.root) || 'unknown'
-        const runtimeTypes = ts.isArrayLiteralExpression(typeNode)
-          ? typeNode.elements.map(value => value.getText(source.root)).map(value =>
-            ({ String: 'string', Number: 'number', Boolean: 'boolean', Object: 'object', Array: 'array', Function: 'function' })[value] || value)
-          : null
-        const type = (runtimeTypes?.join(' | ') || rawType).replace(/\b(String|Number|Boolean|Object|Array|Function)\b/g, word =>
-          ({ String: 'string', Number: 'number', Boolean: 'boolean', Object: 'object', Array: 'array', Function: 'function' })[word])
-        const defaultNode = property(runtime, 'default')
+        const type = propType(contract || typeNode, source.root)
+        const setupDefault = property(defaults, name)
+        const defaultNode = setupDefault || property(runtime, 'default')
+        const defaultRoot = setupDefault ? defaultSource.root : source.root
         const literalTypes = entry.type || contract ? await types.literalTypes(entry.type || contract, source) : []
         if (context.isCancelled?.()) {
           return
@@ -113,12 +127,64 @@ async function describeComponent(index, options, context) {
         props.set(camel(name), {
           name, type: union?.[1] || type,
           required: entry.type ? !entry.questionToken : initializer(property(runtime, 'required'))?.kind === ts.SyntaxKind.TrueKeyword,
-          default: defaultNode?.initializer?.getText(source.root) || (defaultNode?.body ? defaultNode.getText(source.root) : undefined),
+          default: defaultNode?.initializer?.getText(defaultRoot) || (defaultNode?.body ? defaultNode.getText(defaultRoot) : undefined),
           documentation: doc, values,
           fileName: source.fileName
         })
       }
     }
+  }
+  function addRuntimeEmits(declaration, source) {
+    const emitted = localObject(source, declaration) || declaration
+    if (emitted && ts.isArrayLiteralExpression(emitted)) {
+      for (const value of emitted.elements.filter(ts.isStringLiteral)) {
+        events.set(value.text, { name: value.text, documentation: '', signature: value.text })
+      }
+    } else if (emitted && ts.isObjectLiteralExpression(emitted)) {
+      for (const value of emitted.properties) {
+        if (key(value)) {
+          const callable = value.parameters ? value : value.initializer
+          events.set(key(value), { name: key(value), documentation: documentation(value, source.root),
+            signature: `${key(value)}(${callable?.parameters?.map(parameter => parameter.getText(source.root)).join(', ') || ''})` })
+        }
+      }
+    }
+  }
+  async function addTypedEmits(declaration, source) {
+    for (const { node: entry, source: entrySource } of await types.members(declaration, source)) {
+      if (entry.type && ts.isTupleTypeNode(entry.type)) {
+        const name = key(entry)
+        events.set(name, { name, documentation: documentation(entry, entrySource.root),
+          signature: `${name}(${entry.type.elements.map(value => value.getText(entrySource.root)).join(', ')})` })
+      }
+    }
+    for (const { node, source: entrySource } of await types.callSignatures(declaration, source)) {
+      const names = node.parameters[0]?.type && await types.literalTypes(node.parameters[0].type, entrySource)
+      if (!names?.length || !names.every(value => ts.isLiteralTypeNode(value.node) && ts.isStringLiteral(value.node.literal))) {
+        continue
+      }
+      for (const value of names) {
+        const name = value.node.literal.text
+        events.set(name, { name, documentation: documentation(node, entrySource.root),
+          signature: `${name}(${node.parameters.slice(1).map(parameter => parameter.getText(entrySource.root)).join(', ')})` })
+      }
+    }
+  }
+  async function addModel(model, source) {
+    const typeNode = model.type || initializer(property(model.options, 'type'))
+    const type = propType(typeNode, source.root)
+    const literalTypes = model.type ? await types.literalTypes(model.type, source) : []
+    if (context.isCancelled?.()) {
+      return
+    }
+    const doc = documentation(model.statement, source.root)
+    props.set(camel(model.name), {
+      name: model.name, type, required: initializer(property(model.options, 'required'))?.kind === ts.SyntaxKind.TrueKeyword,
+      default: initializer(property(model.options, 'default'))?.getText(source.root), documentation: doc,
+      values: (literalTypes || []).flatMap(value => literals(value.node)), fileName: source.fileName
+    })
+    const name = `update:${model.name}`
+    events.set(name, { name, signature: `${name}(value: ${type})`, documentation: doc })
   }
   async function collect(source, options) {
     if (context.isCancelled?.() || visited.has(options || source.root)) {
@@ -135,27 +201,10 @@ async function describeComponent(index, options, context) {
       }
     }
     await addProps(initializer(property(options, 'props')), source)
-    const emitted = initializer(property(options, 'emits'))
-    if (emitted && ts.isArrayLiteralExpression(emitted)) {
-      for (const value of emitted.elements.filter(ts.isStringLiteral)) {
-        events.set(value.text, { name: value.text, documentation: '', signature: value.text })
-      }
-    } else if (emitted && ts.isObjectLiteralExpression(emitted)) {
-      for (const value of emitted.properties) {
-        if (key(value)) {
-          const callable = value.parameters ? value : value.initializer
-          events.set(key(value), { name: key(value), documentation: documentation(value, source.root),
-            signature: `${key(value)}(${callable?.parameters?.map(parameter => parameter.getText(source.root)).join(', ') || ''})` })
-        }
-      }
-    }
-    const declarations = []
+    addRuntimeEmits(initializer(property(options, 'emits')), source)
     function visit(node) {
       if (context.isCancelled?.()) {
         return
-      }
-      if (source.scriptSetup && ts.isCallExpression(node) && node.expression.text === 'defineProps') {
-        declarations.push(node.arguments[0] || node.typeArguments?.[0])
       }
       if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) &&
         node.expression.expression.kind === ts.SyntaxKind.ThisKeyword && node.expression.name.text === '$emit' &&
@@ -169,8 +218,18 @@ async function describeComponent(index, options, context) {
       ts.forEachChild(node, visit)
     }
     visit(source.root)
-    for (const declaration of declarations) {
-      await addProps(declaration, source)
+    const macros = setupMacros(source)
+    for (const { call, defaults } of macros.props) {
+      await addProps(call.arguments[0] || call.typeArguments?.[0], source, defaults)
+    }
+    for (const call of macros.emits) {
+      addRuntimeEmits(call.arguments[0], source)
+      if (call.typeArguments?.[0]) {
+        await addTypedEmits(call.typeArguments[0], source)
+      }
+    }
+    for (const model of macros.models) {
+      await addModel(model, source)
     }
     // Read only the template expressions containing an emit, preserving lazy parsing elsewhere.
     for (const expression of source.templates) {

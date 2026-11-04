@@ -233,9 +233,35 @@ function createTypeResolver(context) {
     return [{ node: target.declaration, source: target.source }]
   }
 
+  async function callSignatures(node, source, trail, depth) {
+    const target = await resolve(node, source, trail, depth)
+    if (!target) {
+      return []
+    }
+    const declaration = target.declaration
+    if (ts.isFunctionTypeNode(declaration)) {
+      return [{ node: declaration, source: target.source }]
+    }
+    const signatures = []
+    if (ts.isIntersectionTypeNode(declaration)) {
+      for (const part of declaration.types) {
+        signatures.push(...await callSignatures(part, target.source, target.trail, target.depth))
+      }
+    } else if (ts.isInterfaceDeclaration(declaration) || ts.isTypeLiteralNode(declaration)) {
+      for (const clause of declaration.heritageClauses || []) {
+        for (const base of clause.types) {
+          signatures.push(...await callSignatures(base, target.source, target.trail, target.depth))
+        }
+      }
+      signatures.push(...declaration.members.filter(ts.isCallSignatureDeclaration).map(node => ({ node, source: target.source })))
+    }
+    return signatures
+  }
+
   return {
     members: async (node, source) => (await members(node, source) || []).filter(entry => !entry.ambiguous),
-    literalTypes: (node, source) => literalType(node, source)
+    literalTypes: (node, source) => literalType(node, source),
+    callSignatures
   }
 }
 

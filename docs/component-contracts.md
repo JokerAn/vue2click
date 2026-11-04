@@ -8,7 +8,18 @@ VueClick 使用通用解析读取业务组件和组件库的信息。定义跳�
 
 类型契约支持同文件类型别名、接口继承、无冲突交叉类型、普通和 type-only 导入、导入别名、命名转导出及无歧义的 export-star。属性字面量别名可以跨文件提供候选值。解析每次最多 256 步、24 层，遇到循环、冲突或无法确定的交叉分支时停止推断，不靠执行代码获取结果。
 
-泛型实例化、utility/mapped/conditional 类型和 `withDefaults` 本次没有扩展。这里描述的是独立静态契约解析，不是 TypeScript 语义服务的完整支持范围。
+泛型实例化、utility/mapped/conditional 类型仍不参与静态展开。这里描述的是独立静态契约解析，不是 TypeScript 语义服务的完整支持范围。
+
+## Vue 3 常用宏
+
+仅识别真实 `<script setup>` 块中的直接宏声明，不把注释、普通脚本、对象同名方法或嵌套函数中的调用当作组件契约。
+
+- `withDefaults(defineProps<Props>(), { ... })` 显示默认值的源码文本，保留 `false`、`0`、空字符串及工厂函数，并保留 Props 原本的必填标记。默认值对象包含展开或动态键时不推断最终默认值。
+- `defineEmits` 支持字符串数组、运行时对象、TypeScript 字面量调用签名、函数类型，以及 `saved: [value: string]` 命名元组。明确的导入类型和接口继承遵循同一解析上限。
+- `defineModel()` / `defineModel({ ... })` 提供 `modelValue`，`defineModel('count', { ... })` 提供具名模型；类型、必填、默认值和对应 `update:` 事件参与提示。`v-model` 定义跳转定位宏声明。
+- `@update:modelValue` / `v-on:update:modelValue` 支持完整事件名补全，光标后的旧名称一并替换，`.once` 等修饰符保留；camel/kebab 写法的已绑定事件会去重，同名 prop 单独处理。
+
+模型名需为直接字符串字面量；复杂宏泛型、动态模型名、运行时计算事件名、宏内部转换器及自动生成的 modifiers 属性不在静态契约范围内。`defineModel` 对应 Vue 3.4+ 语法；类型分析使用项目实际安装的 Vue 版本，Vue 2 仍使用原有依赖与配置。
 
 ## 复用组件库的数据
 
