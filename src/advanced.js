@@ -528,8 +528,15 @@ function registerAdvanced(vscode, context, documentIndex, resolveStatic) {
   register('registerFoldingRangeProvider', selector, {
     provideFoldingRanges(document) {
       const index = documentIndex(document)
-      const scripts = scriptFolding(index).map(value => new vscode.FoldingRange(
-        document.positionAt(value.start).line, document.positionAt(value.end).line))
+      const scripts = scriptFolding(index).map(value => {
+        const start = document.positionAt(value.start).line
+        let end = document.positionAt(value.end).line
+        // Keep closing delimiters and the following branch or chained call visible.
+        if (['}', ']', ')', '`', '>'].includes(index.source[value.end - 1])) {
+          end = Math.max(start, end - 1)
+        }
+        return new vscode.FoldingRange(start, end)
+      })
       return [...scripts, ...embedded.entries(document, index).flatMap(entry => [
         new vscode.FoldingRange(document.positionAt(entry.block.start).line, document.positionAt(entry.block.end).line),
         ...entry.service.getFoldingRanges(entry.document).map(value => new vscode.FoldingRange(value.startLine, value.endLine))

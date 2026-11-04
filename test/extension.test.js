@@ -26,19 +26,22 @@ function document(fileName, initialText, version = 1) {
   }
 }
 
-function harness(t) {
+function harness(t, languageId = 'vue') {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'vueclick-provider-'))
   const parentText = `<template><AddressTab :address-params="addressParams" @ok="gotoPage(1)" /></template>
 <script>import AddressTab from './AddressTab.vue'
 export default { components: { AddressTab }, data() { return { addressParams: {} } }, methods: { gotoPage(type) {} } }
 </script>`
-  const parent = document(path.join(directory, 'Parent.vue'), parentText)
+  const parentExtension = { vue: 'vue', javascript: 'js', javascriptreact: 'jsx', typescript: 'ts', typescriptreact: 'tsx' }[languageId]
+  const parent = document(path.join(directory, 'Parent.' + parentExtension), parentText)
+  parent.languageId = languageId
   const childFile = path.join(directory, 'AddressTab.vue')
   // The resolver probes the filesystem, but the editor buffer is the source of definitions.
   fs.writeFileSync(childFile, `<script>export default { props: ['diskOnly'] }</script>`)
   const documents = new Map()
   const closeHandlers = []
   const calls = { opens: 0, resolutions: 0 }
+  const advancedCalls = []
   let provider
   let completionProvider
   const settings = {}
@@ -77,7 +80,9 @@ export default { components: { AddressTab }, data() { return { addressParams: {}
     Module._load = function(request, parentModule, isMain) {
       if (request === 'vscode') return vscode
       if (request === './advanced' && parentModule?.filename === extensionFile) {
-        return { registerAdvanced: () => ({ definitions: async () => [] }) }
+        return { registerAdvanced: () => ({
+          definitions: async (...args) => { advancedCalls.push(args); return [] }
+        }) }
       }
       if (request === './module-paths' && parentModule?.filename === extensionFile) {
         return { createModuleResolver(options) {
@@ -100,7 +105,7 @@ export default { components: { AddressTab }, data() { return { addressParams: {}
     fs.rmSync(directory, { recursive: true, force: true })
   })
   return {
-    parent, parentText, childFile, documents, calls, settings,
+    parent, parentText, childFile, documents, calls, advancedCalls, settings,
     close: doc => closeHandlers.forEach(handler => handler(doc)),
     onOpen: callback => { onOpen = callback },
     definition(text, reference, token = { isCancellationRequested: false }) {
@@ -356,6 +361,67 @@ test('definition can be disabled without indexing or filesystem work', async t =
   assert.equal(await h.query('gotoPage(1)'), undefined)
   assert.equal(h.parent.textReads, 0)
   assert.deepEqual(h.calls, { opens: 0, resolutions: 0 })
+})
+
+test('standalone JS/TS component definitions stay with the native provider', async t => {
+  for (const [language, extension] of [
+    ['javascript', 'js'], ['javascriptreact', 'jsx'], ['typescript', 'ts'], ['typescriptreact', 'tsx']
+  ]) {
+    await t.test(language, async t => {
+      const h = harness(t, language)
+      const target = path.join(path.dirname(h.childFile), 'AnDialog2.' + extension)
+      const text = 'const AnDialog2 = (props) => null;\nexport default AnDialog2;'
+      fs.writeFileSync(target, text)
+      const child = document(target, text)
+      child.languageId = language
+      h.documents.set(target, child)
+      const use = language.endsWith('react') ? '<AnDialog2 open={true} />' : 'AnDialog2({})'
+      const source = `import AnDialog2 from './AnDialog2';\nconst view = ${use};`
+      assert.equal(await h.definition(source, use), undefined,
+        'native-owned imports must not add a second definition range')
+      assert.equal(h.advancedCalls.length, 0)
+    })
+  }
+})
+
+test('standalone local and unresolved symbols do not fall through to Vue semantics', async t => {
+  for (const language of ['javascript', 'javascriptreact', 'typescript', 'typescriptreact']) {
+    const h = harness(t, language)
+    const source = 'const amount = 1;\nconsole.log(amount);\nunknownSymbol();'
+    assert.equal(await h.definition(source, 'amount);'), undefined, language)
+    assert.equal(await h.definition(source, 'unknownSymbol()'), undefined, language)
+    assert.equal(h.advancedCalls.length, 0, language + ' must leave semantic fallback to the native service')
+  }
+})
+
+test('standalone scripts retain Vue definitions through direct imports and barrels', async t => {
+  for (const language of ['javascript', 'javascriptreact', 'typescript', 'typescriptreact']) {
+    const h = harness(t, language)
+    const childText = '<script>export default { name: "AddressTab", props: ["addressParams"] }</script>'
+    const child = document(h.childFile, childText)
+    h.documents.set(h.childFile, child)
+    const barrelFile = path.join(path.dirname(h.childFile), 'components.js')
+    const barrelText = 'export { default as AddressTab } from "./AddressTab.vue";'
+    fs.writeFileSync(barrelFile, barrelText)
+    const barrel = document(barrelFile, barrelText)
+    barrel.languageId = 'javascript'
+    h.documents.set(barrelFile, barrel)
+    for (const imported of [
+      'import AddressTab from "./AddressTab.vue";',
+      'import { AddressTab } from "./components";'
+    ]) {
+      const hit = await h.definition(imported + '\nAddressTab();', 'AddressTab()')
+      assert.equal(hit?.uri.fsPath, h.childFile, language + ': ' + imported)
+      assert.deepEqual(hit.range.start, child.positionAt(childText.indexOf('{')))
+    }
+    assert.equal(h.advancedCalls.length, 0)
+  }
+})
+
+test('unresolved Vue definitions still use the project service', async t => {
+  const h = harness(t)
+  assert.equal(await h.definition('<script>unknownSymbol()</script>', 'unknownSymbol()'), undefined)
+  assert.equal(h.advancedCalls.length, 1)
 })
 
 test('named function imports resolve their actual definition using aliases and current editor contents', async t => {

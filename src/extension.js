@@ -129,6 +129,10 @@ function activate(context) {
         if (hit?.stale || token?.isCancellationRequested) {
           return undefined
         }
+        // Native JS/TS providers use different ranges; only supplement cross-SFC imports.
+        if (document.languageId !== 'vue' && hit?.document.languageId !== 'vue') {
+          return undefined
+        }
         if (!hit) {
           const result = await advanced.definitions(document, position, token)
           return result?.length ? result : undefined

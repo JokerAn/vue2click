@@ -65,6 +65,9 @@ function harness(t, resolve, answers = {}) {
     Location: class {
       constructor(uri, range) { this.uri = uri; this.range = range }
     },
+    FoldingRange: class {
+      constructor(start, end) { this.start = start; this.end = end }
+    },
     MarkdownString: class {
       constructor(value = '') { this.value = value }
       appendCodeblock(value) { this.value += '\n' + value; return this }
@@ -140,7 +143,8 @@ function harness(t, resolve, answers = {}) {
   const advanced = registerAdvanced(vscode, context, doc => doc.index, resolve)
   t.after(() => context.subscriptions.forEach(value => value.dispose()))
   return { provider: providers.registerHoverProvider, references: providers.registerReferenceProvider,
-    rename: providers.registerRenameProvider, advanced, requests, watchers, fileChanges, vscode,
+    rename: providers.registerRenameProvider, folding: providers.registerFoldingRangeProvider,
+    advanced, requests, watchers, fileChanges, vscode,
     commands: registeredCommands, diagnostics: diagnosticCollections[0],
     start: () => clientOptions?.onStart?.() }
 }
@@ -319,6 +323,65 @@ test('the main source watcher covers every supported JavaScript and TypeScript e
   }
   start()
   assert.equal(watchers.length, 1, 'the watcher is created once per session')
+})
+
+test('script folding keeps branch headers and chained calls visible for LF and CRLF', async t => {
+  const lines = [
+    '<script>',
+    '/* documentation',
+    ' * remains folded through its closing line',
+    ' */',
+    'const documented = true',
+    'if (ready) {',
+    '  first()',
+    '} else if (pending) {',
+    '  second()',
+    '} else {',
+    '  third()',
+    '}',
+    'request().then(() => {',
+    '  done()',
+    '}).catch(() => {',
+    '  recover()',
+    '}).finally(() => {',
+    '  finish()',
+    '})',
+    'const options = {',
+    '  ready: true',
+    '}',
+    'const values = [',
+    '  1, 2',
+    ']',
+    'const label = `first',
+    'middle',
+    'last`',
+    '</script>'
+  ]
+  for (const [name, newline] of [['LF', '\n'], ['CRLF', '\r\n']]) {
+    await t.test(name, t => {
+      const source = document(lines.join(newline))
+      const { folding, requests } = harness(t, localResolve)
+      const ranges = folding.provideFoldingRanges(source)
+      for (const [opening, lastHidden] of [
+        ['if (ready) {', '  first()'],
+        ['} else if (pending) {', '  second()'],
+        ['} else {', '  third()'],
+        ['request().then(() => {', '  done()'],
+        ['}).catch(() => {', '  recover()'],
+        ['}).finally(() => {', '  finish()'],
+        ['const options = {', '  ready: true'],
+        ['const values = [', '  1, 2'],
+        ['const label = `first', 'middle'],
+        ['/* documentation', ' */']
+      ]) {
+        const matches = ranges.filter(range => range.start === lines.indexOf(opening))
+        assert.ok(matches.length, opening + ' must have a folding range')
+        assert.ok(matches.every(range => range.end === lines.indexOf(lastHidden)),
+          opening + ' must keep its closing delimiter and following code visible')
+      }
+      assert.deepEqual(requests, [], 'script folding must not start the project worker')
+    })
+  }
 })
 
 test('semantic definitions and references discard edits made while opening their targets', async t => {
