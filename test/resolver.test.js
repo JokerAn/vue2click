@@ -97,6 +97,19 @@ export default {
   }
 })
 
+test('an unfinished v-pre tag cannot disable template bindings in another Vue file', () => {
+  buildIndex('<template><div v-pre ', 'vue', '/app/Draft.vue')
+  const src = `<template><p v-if="visible" :title="label">{{ count }}</p></template>
+<script>export default { data() { return { visible: true, label: 'Items', count: 3 } } }</script>`
+  const index = buildIndex(src, 'vue', '/app/Page.vue')
+  for (const name of ['visible', 'label', 'count']) {
+    const hit = findDefinition(index, src.indexOf(name) + 1)
+    const start = src.indexOf(name + ':')
+    assert.deepEqual(hit, { start, end: start + name.length }, name)
+  }
+  assert.deepEqual(index.templates.map(exp => exp.source.text.trim()), ['visible', 'label', 'count'])
+})
+
 test('Vue template local aliases and arrow parameters never jump to same-named component fields', () => {
   const src = `<template>
   <div v-for="(item, index) in items" :key="index" @click="gotoPage(item)">
@@ -242,23 +255,32 @@ test('unicode does not shift Vue script offsets', () => {
   assert.equal(findDefinition(buildIndex(src, 'vue'), src.lastIndexOf('foo') + 1).start, src.indexOf('foo'))
 })
 
+test('returned and nested calls resolve to their Vue 2 methods', () => {
+  const text = `<script>export default { methods: {
+    start() { return this.createdInit() },
+    async createdInit() { this.failEntryInitF('原因配置加载失败，请重试') },
+    failEntryInitF(message) {}
+  } }</script>`
+  assert.equal(check(text, 'return this.createdInit(', 'createdInit', 'vue'), 'createdInit')
+  assert.equal(check(text, "this.failEntryInitF('原因配置加载失败，请重试')", 'failEntryInitF', 'vue'), 'failEntryInitF')
+})
+
 test('real project regression: this.createdInit resolves to method when fixture exists', t => {
   const file = '/Users/anshunli1/jd/jdGit/product/web/apply-claim/src/views/apply/index.vue'
   if (!fs.existsSync(file)) return t.skip('original Vue 2 project is not available')
   const src = fs.readFileSync(file, 'utf8')
   const index = buildIndex(src, 'vue', file)
-  const call = 'return this.createdInit('
-  const start = src.indexOf(call)
-  assert.ok(start >= 0, `missing call: ${call}`)
-  const hit = findDefinition(index, start + 'return this.created'.length)
-  assert.ok(hit, 'Vetur returned [] for this case')
-  assert.equal(src.slice(hit.start, hit.end), 'createdInit')
-  assert.equal(
-    src.slice(0, hit.start).split('\n').length,
-    src.slice(0, src.indexOf('async createdInit(')).split('\n').length,
-    'must point at the createdInit declaration'
-  )
-  assert.equal(check(src, "this.failEntryInitF('原因配置加载失败，请重试')", 'failEntryInitF', 'vue'), 'failEntryInitF')
+  for (const name of ['createdInit', 'failEntryInitF']) {
+    const declaration = new RegExp(`^[ \\t]*(?:async\\s+)?${name}\\s*\\(`, 'm').exec(src)
+    assert.ok(declaration, `missing method: ${name}`)
+    const start = declaration.index + declaration[0].indexOf(name)
+    const calls = [...src.matchAll(new RegExp(`\\bthis\\.${name}\\s*\\(`, 'g'))]
+    assert.ok(calls.length > 0, `missing call: this.${name}`)
+    for (const call of calls) {
+      const hit = findDefinition(index, call.index + 'this.'.length + 1)
+      assert.deepEqual(hit, { start, end: start + name.length }, `${name} at ${call.index}`)
+    }
+  }
 })
 
 test('Vue watch object handlers resolve instance members without leaking other nested objects', () => {

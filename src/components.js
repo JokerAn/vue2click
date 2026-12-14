@@ -118,8 +118,15 @@ function setupMacros(index) {
   return macros
 }
 
+function isComponentTag(tag) {
+  return !isHTMLTag(tag) && !isSVGTag(tag) && !isMathMLTag(tag) &&
+    !['component', 'slot', 'template', 'transition', 'transition-group', 'keep-alive', 'teleport', 'suspense'].includes(tag.toLowerCase())
+}
+
 function componentRegistration(index, tag) {
-  if (isHTMLTag(tag) || isSVGTag(tag) || isMathMLTag(tag) || ['component', 'slot', 'template', 'transition', 'transition-group', 'keep-alive', 'teleport', 'suspense'].includes(tag.toLowerCase())) return null
+  if (!isComponentTag(tag)) {
+    return null
+  }
   const options = componentOptions(index)
   const registered = localObject(index, initializer(property(options, 'components')))
   for (const name of [...new Set([tag, camelize(tag), pascalize(tag)])]) {
@@ -254,6 +261,19 @@ function propDeclaration(index, options, name) {
   return macros.models.find(model => camelize(model.name) === camelize(name))?.node || null
 }
 
+function defaultModelProp(index, options) {
+  const declaration = property(options, 'model')
+  const model = localObject(index, initializer(declaration))
+  if (declaration && !model) {
+    return null
+  }
+  const prop = unwrap(initializer(property(model, 'prop')))
+  if (prop) {
+    return ts.isStringLiteral(prop) ? prop.text : null
+  }
+  return index.scriptSetup || !propDeclaration(index, options, 'value') ? 'modelValue' : 'value'
+}
+
 async function findComponentDefinition(index, offset, context) {
   try {
     if (!index || context.isCancelled?.()) return null
@@ -270,13 +290,10 @@ async function findComponentDefinition(index, offset, context) {
     if (reference.kind === 'prop' || reference.kind === 'model') {
       let name = reference.name
       if (reference.kind === 'model' && !name) {
-        const modelDeclaration = property(component.options, 'model')
-        const model = localObject(component.index, initializer(modelDeclaration))
-        if (modelDeclaration && !model) return null
-        const modelProp = unwrap(initializer(property(model, 'prop')))
-        if (modelProp && !ts.isStringLiteral(modelProp)) return null
-        name = modelProp?.text || (component.index.scriptSetup ? 'modelValue' : 'value')
-        if (!modelProp && !propDeclaration(component.index, component.options, name)) name = 'modelValue'
+        name = defaultModelProp(component.index, component.options)
+        if (!name) {
+          return null
+        }
       }
       const node = propDeclaration(component.index, component.options, name)
       return node ? range(component.index, node) : null
@@ -344,6 +361,6 @@ async function componentProps(index, tag, context) {
 }
 
 module.exports = {
-  findComponentDefinition, componentProps, componentOptions, componentRegistration,
-  resolveComponent, property, initializer, localObject, propDeclaration, key, setupMacros
+  findComponentDefinition, componentProps, componentOptions, componentRegistration, isComponentTag,
+  resolveComponent, property, initializer, localObject, propDeclaration, defaultModelProp, key, setupMacros
 }

@@ -15,6 +15,7 @@ Vue 2 优先，兼容 Vue 3 常用 `<script setup>` 编辑场景。**不依赖 V
 | 能力 | 说明 |
 | --- | --- |
 | 跳转与补全 | 模板、脚本、样式之间的定义跳转；成员、组件、props、自动导入补全；`props` / 事件 / 插槽契约提示 |
+| 组件使用 | 悬停组件名查看属性、事件和插槽表格。缺少必填属性时在标签名后提示，按 `Ctrl/Cmd + .` 选择「补齐必填属性」，用 `Tab` 逐项修改绑定 |
 | 类型与语义 | 类型悬停、`/** */` 注释、参数提示、查找引用、语义重命名 |
 | 检查 | 模板中未声明的成员、缺失的相对资源、脚本诊断、CSS/SCSS/Less 校验，支持单文件手动检查 |
 | 样式 | 模板 `class` 定位到样式规则；`@import` / `url()` 跳转；HTML/CSS/SCSS/Less 路径补全与格式化 |
@@ -36,6 +37,7 @@ Vue 2 优先，兼容 Vue 3 常用 `<script setup>` 编辑场景。**不依赖 V
 | --- | --- | --- |
 | `vueClick.definition.enabled` | `true` | 定义跳转 |
 | `vueClick.completion.enabled` | `true` | 补全与自动导入 |
+| `vueClick.inlayHints.missingProps` | `true` | 显示缺失必填属性的行内提示，关闭后仍可手动补齐 |
 | `vueClick.languageService.enabled` | `true` | 项目语义分析（类型、引用、重命名） |
 | `vueClick.formatting.enabled` | `true` | Vue 文件格式化 |
 | `vueClick.diagnostics.enabled` | `false` | 活动文件自动诊断 |
@@ -69,7 +71,8 @@ Vue 2 优先，兼容 Vue 3 常用 `<script setup>` 编辑场景。**不依赖 V
 ## 边界
 
 - Vue 2（Options API）优先；Vue 3 兼容范围以常用 `script setup` 静态声明为主。项目类型分析需要安装项目对应的 Vue 依赖，复杂宏类型仍有边界。
+- 行内提示和补齐只检查能静态解析的本地注册或 `script setup` 导入组件。对 `v-bind="obj"`、动态参数或动态组件会跳过。补齐使用同名变量作为占位，需按父组件实际数据调整。
 - 静态分析只报能确定的问题：遇到 `mixins`、`extends`、`setup`、展开运算符、动态成员时直接跳过，不猜。
 - 重命名 props 时父组件同步有上限（最多 200 个 `.vue`），超出部分不自动改名，宁漏不误。
 
-[本版改进与验证](IMPROVEMENTS-0.23.0.md) · [完整说明与边界](docs/usage.md) · [组件契约](docs/component-contracts.md) · [更新日志](CHANGELOG.md) · [第三方声明](ThirdPartyNotices.txt)
+[更新日志](CHANGELOG.md) · [0.23.0 改进与验证](IMPROVEMENTS-0.23.0.md) · [完整说明与边界](docs/usage.md) · [组件契约](docs/component-contracts.md) · [第三方声明](ThirdPartyNotices.txt)

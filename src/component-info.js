@@ -1,7 +1,7 @@
 'use strict'
 
 const ts = require('typescript')
-const { componentRegistration, resolveComponent, property, initializer, localObject, key, setupMacros } = require('./components')
+const { componentRegistration, resolveComponent, property, initializer, localObject, key, setupMacros, defaultModelProp } = require('./components')
 const { thisOwner } = require('./resolver')
 const { createTypeResolver } = require('./component-types')
 const { describeSlots } = require('./slots')
@@ -80,6 +80,7 @@ async function describeComponent(index, options, context) {
   const events = new Map()
   const visited = new Set()
   const types = createTypeResolver(context)
+  let modelProp
   async function addProps(declaration, source, defaults) {
     const defaultSource = source
     if (defaults && (!ts.isObjectLiteralExpression(defaults) ||
@@ -111,7 +112,7 @@ async function describeComponent(index, options, context) {
         const setupDefault = property(defaults, name)
         const defaultNode = setupDefault || property(runtime, 'default')
         const defaultRoot = setupDefault ? defaultSource.root : source.root
-        const literalTypes = entry.type || contract ? await types.literalTypes(entry.type || contract, source) : []
+        const literalTypes = !context.propsOnly && (entry.type || contract) ? await types.literalTypes(entry.type || contract, source) : []
         if (context.isCancelled?.()) {
           return
         }
@@ -173,7 +174,7 @@ async function describeComponent(index, options, context) {
   async function addModel(model, source) {
     const typeNode = model.type || initializer(property(model.options, 'type'))
     const type = propType(typeNode, source.root)
-    const literalTypes = model.type ? await types.literalTypes(model.type, source) : []
+    const literalTypes = !context.propsOnly && model.type ? await types.literalTypes(model.type, source) : []
     if (context.isCancelled?.()) {
       return
     }
@@ -200,7 +201,20 @@ async function describeComponent(index, options, context) {
         await collect(target.index, target.options)
       }
     }
+    if (property(options, 'model')) {
+      modelProp = defaultModelProp(source, options)
+    }
     await addProps(initializer(property(options, 'props')), source)
+    const macros = setupMacros(source)
+    for (const { call, defaults } of macros.props) {
+      await addProps(call.arguments[0] || call.typeArguments?.[0], source, defaults)
+    }
+    if (context.propsOnly) {
+      for (const model of macros.models) {
+        await addModel(model, source)
+      }
+      return
+    }
     addRuntimeEmits(initializer(property(options, 'emits')), source)
     function visit(node) {
       if (context.isCancelled?.()) {
@@ -218,10 +232,6 @@ async function describeComponent(index, options, context) {
       ts.forEachChild(node, visit)
     }
     visit(source.root)
-    const macros = setupMacros(source)
-    for (const { call, defaults } of macros.props) {
-      await addProps(call.arguments[0] || call.typeArguments?.[0], source, defaults)
-    }
     for (const call of macros.emits) {
       addRuntimeEmits(call.arguments[0], source)
       if (call.typeArguments?.[0]) {
@@ -248,7 +258,19 @@ async function describeComponent(index, options, context) {
     }
   }
   await collect(index, options)
-  return { props: [...props.values()], events: [...events.values()], slots: describeSlots(index) }
+  if (modelProp === undefined) {
+    modelProp = !index.scriptSetup && props.has('value') ? 'value' : 'modelValue'
+  }
+  const result = { fileName: index.fileName, modelProp, props: [...props.values()] }
+  if (context.propsOnly) {
+    return result
+  }
+  const declaration = index.root.statements.find(statement => ts.isExportAssignment(statement) && options &&
+    localObject(index, statement.expression) === options)
+  return {
+    ...result, documentation: documentation(declaration, index.root),
+    events: [...events.values()], slots: describeSlots(index)
+  }
 }
 
 async function componentInfo(index, tag, context) {

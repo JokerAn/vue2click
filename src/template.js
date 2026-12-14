@@ -164,7 +164,7 @@ function buildTemplateIndex(text, buildExpressionIndex) {
     if (node.type !== NodeTypes.ELEMENT) return
     inLoop ||= node.props.some(prop => prop.type === NodeTypes.DIRECTIVE && prop.name === 'for')
     // The compiler removes v-pre from props, so check the raw opening attributes.
-    const opening = node.loc.source.match(/^<[\w:.-]+((?:\s+[^\s"'<>/=]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))?)*\s*)\/?\s*>/)
+    const opening = node.loc.source.match(/^<[\w:.-]+((?:\s+[^\s"'<>/=]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s<>"']+))?)*\s*)\/?\s*>/)
     literal ||= Boolean(opening && [...opening[1].matchAll(/\s+([^\s"'<>/=]+)(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))?/g)]
       .some(match => match[1] === 'v-pre'))
     if (literal) return
@@ -177,12 +177,15 @@ function buildTemplateIndex(text, buildExpressionIndex) {
       tags.push({
         tag: node.tag,
         inLoop,
+        complete: Boolean(opening),
         // A bare `:` is an unfinished prop name, not an object v-bind.
         dynamic: dynamicProps.some(prop => prop.rawName !== ':' || prop.exp),
         start: node.loc.start.offset,
         end: opening ? node.loc.start.offset + opening[0].length : node.loc.end.offset,
         attributes: node.props.map(prop => ({
           start: prop.loc.start.offset, end: prop.loc.end.offset,
+          directive: prop.type === NodeTypes.DIRECTIVE ? prop.name : undefined,
+          dynamicArgument: Boolean(prop.arg && !prop.arg.isStatic),
           name: prop.type === NodeTypes.ATTRIBUTE ? prop.name : prop.arg?.content,
           value: prop.type === NodeTypes.ATTRIBUTE ? prop.value?.content : undefined
         }))

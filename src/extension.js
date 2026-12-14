@@ -51,14 +51,15 @@ function activate(context) {
     return entry.index
   }
 
-  function requestContext(document, token, index) {
+  function requestContext(document, token, index, preview = false) {
     const snapshots = new Map([[document, document.version]])
+    let remainingBytes = 2 * 1024 * 1024
     const isCancelled = () => {
       if (token?.isCancellationRequested) {
         return true
       }
       for (const [source, version] of snapshots) {
-        if (source.version !== version) {
+        if (source.isClosed || source.version !== version) {
           return true
         }
       }
@@ -70,7 +71,7 @@ function activate(context) {
     const loadedIndexes = new Map([[document.fileName, Promise.resolve(index)]])
     const resolvedModules = new Map()
     return {
-      documents, isCancelled,
+      documents, loadedIndexes, isCancelled,
       resolveModule(specifier, fromFile) {
         const key = JSON.stringify([workspaceRoot, fromFile, specifier])
         if (!resolvedModules.has(key)) {
@@ -84,8 +85,28 @@ function activate(context) {
         }
         if (!loadedIndexes.has(fileName)) {
           loadedIndexes.set(fileName, (async () => {
-            const child = await pending(pendingDocuments, fileName,
-              () => vscode.workspace.openTextDocument(vscode.Uri.file(fileName)))
+            let child
+            if (preview) {
+              // Passive hints must not open documents, trigger diagnostics or load large bundles.
+              const open = () => vscode.workspace.textDocuments.find(doc => !doc.isClosed && doc.fileName === fileName)
+              child = open()
+              if (!child) {
+                const fs = require('node:fs/promises')
+                const stat = await fs.stat(fileName).catch(() => null)
+                if (!stat?.isFile() || stat.size > 512 * 1024 || stat.size > remainingBytes || isCancelled()) {
+                  return null
+                }
+                remainingBytes -= stat.size
+                const text = await fs.readFile(fileName, 'utf8').catch(() => null)
+                child = open()
+                if (!child) {
+                  return text === null || isCancelled() ? null : buildIndex(text, fileName.endsWith('.vue') ? 'vue' : 'javascript', fileName)
+                }
+              }
+            } else {
+              child = await pending(pendingDocuments, fileName,
+                () => vscode.workspace.openTextDocument(vscode.Uri.file(fileName)))
+            }
             if (isCancelled()) {
               return null
             }
@@ -198,7 +219,7 @@ function activate(context) {
   context.subscriptions.push(vscode.workspace.onDidCloseTextDocument(document => {
     removeIndex(document.uri.toString())
   }))
-  const advanced = registerAdvanced(vscode, context, documentIndex, resolveStatic)
+  const advanced = registerAdvanced(vscode, context, documentIndex, resolveStatic, requestContext)
 }
 
 function deactivate() {}

@@ -12,7 +12,7 @@ const { createResourceResolver, resourceReferences, localReference, urlContext, 
 const { nativeOwnsDirectory, RESOURCE_DIRECTORY_DETAIL } = require('./native-paths')
 const { buildIndex, componentMembers } = require('./resolver')
 
-function registerAdvanced(vscode, context, documentIndex, resolveStatic) {
+function registerAdvanced(vscode, context, documentIndex, resolveStatic, requestContext) {
   const configWatchers = new Map()
   const client = createLanguageClient(vscode, context, undefined, {
     onStart: ensureSourceWatcher,
@@ -36,6 +36,7 @@ function registerAdvanced(vscode, context, documentIndex, resolveStatic) {
   require('./tag-closing').registerTagClosing(vscode, context, documentIndex, embedded)
   require('./style-resources').registerStyleResources(vscode, context)
   const selector = [{ language: 'vue', scheme: 'file' }]
+  const requiredProps = require('./required-props').registerRequiredProps(vscode, context, selector, documentIndex, requestContext)
   const hoverSelector = ['vue', 'javascript', 'javascriptreact', 'typescript', 'typescriptreact']
     .map(language => ({ language, scheme: 'file' }))
   const range = value => new vscode.Range(value.start.line, value.start.character, value.end.line, value.end.character)
@@ -133,8 +134,21 @@ function registerAdvanced(vscode, context, documentIndex, resolveStatic) {
       let fallback = staticHoverInfo(index, document.offsetAt(position))
       if (fallback?.documentation) return staticResult(fallback)
       const reference = index.templateReferences.find(value => document.offsetAt(position) >= value.start && document.offsetAt(position) < value.end)
-      const component = reference ? await query('componentHover', document, position, token) : null
+      let component
+      if (reference && enabled(document)) {
+        component = await query('componentHover', document, position, token)
+      } else if (reference) {
+        const request = requestContext(document, token, index, true)
+        const info = await require('./component-info').componentInfo(index, reference.tag, request)
+        if (request.isCancelled()) {
+          return undefined
+        }
+        component = require('./template-editing').metadataHover(index, document.offsetAt(position), info)
+      }
       if (!current()) return undefined
+      if (component?.markdown) {
+        return new vscode.Hover(markdown(component.markdown), span(document, component.span))
+      }
       if (component) {
         const contents = new vscode.MarkdownString()
         contents.appendCodeblock(component.text, 'typescript')
@@ -632,7 +646,15 @@ function registerAdvanced(vscode, context, documentIndex, resolveStatic) {
       }
       if (!sourceOnly && (!context.only || context.only.contains(vscode.CodeActionKind.QuickFix)) &&
         context.triggerKind !== vscode.CodeActionTriggerKind.Automatic) {
+        const version = document.version
         const index = documentIndex(document)
+        const fill = await requiredProps.action(document, selection.start, token)
+        if (document.isClosed || document.version !== version || token.isCancellationRequested) {
+          return []
+        }
+        if (fill) {
+          actions.push(fill)
+        }
         const candidate = require('./template-methods').templateMethod(index, document.offsetAt(selection.start))
         if (candidate) {
           const changes = enabled(document)
@@ -831,10 +853,14 @@ function registerAdvanced(vscode, context, documentIndex, resolveStatic) {
   context.subscriptions.push(client, embedded, diagnostics,
     vscode.workspace.onDidOpenTextDocument(schedule),
     vscode.workspace.onDidChangeTextDocument(event => {
+      if (event.contentChanges.length) {
+        requiredProps.refresh(event.document.fileName)
+      }
       client.configDocumentChanged(event.document.fileName)
       schedule(event.document)
     }),
     vscode.workspace.onDidCloseTextDocument(document => {
+      requiredProps.refresh(document.fileName)
       clearTimeout(timers.get(document.uri.toString()))
       timers.delete(document.uri.toString())
       embedded.close(document)
@@ -845,6 +871,7 @@ function registerAdvanced(vscode, context, documentIndex, resolveStatic) {
       if (event?.affectsConfiguration && !event.affectsConfiguration('vueClick')) {
         return
       }
+      requiredProps.refresh()
       client.invalidate()
       for (const document of vscode.workspace.textDocuments) {
         schedule(document)
@@ -877,6 +904,7 @@ function registerAdvanced(vscode, context, documentIndex, resolveStatic) {
         return
       }
       client.fileChanged(uri.fsPath, kind)
+      requiredProps.refresh(uri.fsPath)
       for (const document of vscode.workspace.textDocuments) {
         schedule(document)
       }

@@ -234,6 +234,7 @@ export default {
   await require('./path-consistency').runPathConsistency(directory)
   await require('./operation-acceptance').runOperationAcceptance(directory)
   await require('./regressions').runRegressions(directory)
+  await require('./required-props').runRequiredProps(directory)
   await require('./vue3-compat').runVue3Compat(directory)
   console.log(`VueClick extension-host checks passed on VS Code ${vscode.version}`)
 }

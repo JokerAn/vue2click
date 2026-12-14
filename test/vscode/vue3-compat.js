@@ -43,6 +43,14 @@ function save(value: number) { return value }
     assert.ok(offset >= 0, marker)
     return vscode.commands.executeCommand(name, document.uri, document.positionAt(offset + marker.length), ...args)
   }
+  const hints = await vscode.commands.executeCommand('vscode.executeInlayHintProvider', document.uri,
+    new vscode.Range(document.positionAt(0), document.positionAt(text.length)))
+  assert.deepEqual(hints.map(hint => hint.label), ['model-value!', 'model-value!'])
+  const table = await command('vscode.executeHoverProvider', '<Chi')
+  const summary = table.flatMap(item => item.contents).map(item => item.value || item).join('\n')
+  assert.match(summary, /\*\*Props\*\*/)
+  assert.match(summary, /update:modelValue/)
+  assert.match(summary, /Saved value/)
   const values = await command('vscode.executeCompletionItemProvider', ':mode="')
   assert.ok(values.items.some(item => item.label === "'edit'"))
   const hover = await command('vscode.executeHoverProvider', ':mo')

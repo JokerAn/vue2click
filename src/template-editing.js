@@ -1,6 +1,7 @@
 'use strict'
 
 const { isHTMLTag, isSVGTag, isMathMLTag } = require('@vue/shared')
+const path = require('node:path')
 const { camel, kebab, propDetail } = require('./component-info')
 
 function templateContext(index, offset) {
@@ -88,19 +89,56 @@ function metadataCompletions(index, offset, info, context = templateContext(inde
   }))
 }
 
+// Source text (including JSDoc and union types) must stay inside its Markdown cell.
+function cell(value) {
+  if (value === undefined || value === '') {
+    return '—'
+  }
+  const text = (typeof value === 'object' ? JSON.stringify(value) : String(value)).replace(/\s+/g, ' ').trim()
+  const short = text.length > 160 ? text.slice(0, 159) + '…' : text
+  return short.replace(/[&<>|\\`*_[\]~]/g, c => `&#${c.charCodeAt(0)};`)
+}
+
+function componentTable(index, tag, info) {
+  const source = info.fileName ? path.relative(path.dirname(index.fileName), info.fileName).replace(/\\/g, '/') : info.source
+  const parts = [`**${cell(tag)}**` + (source ? ` · ${cell(source)}` : '')]
+  if (info.documentation) {
+    parts.push(cell(info.documentation))
+  }
+  function table(title, headers, rows, format) {
+    if (!rows?.length) {
+      return
+    }
+    const line = cells => `| ${cells.map(cell).join(' | ')} |`
+    const content = [line(headers), line(headers.map(() => '---')), ...rows.slice(0, 30).map(row => line(format(row)))]
+    parts.push(`**${title}**`, content.join('\n'))
+    if (rows.length > 30) {
+      parts.push(`另有 ${rows.length - 30} 项，跳转到组件查看。`)
+    }
+  }
+  table('Props', ['属性', '类型', '必填', '默认值', '说明'], info.props, prop =>
+    [prop.name, prop.type, prop.required ? '是' : '否', prop.default, prop.documentation])
+  table('Events', ['事件签名', '说明'], info.events, event => [event.signature || event.name, event.documentation])
+  table('Slots', ['插槽', '插槽参数'], info.slots, slot => [slot.name, slot.props.map(prop => prop.name).join(', ')])
+  return parts.join('\n\n')
+}
+
 function metadataHover(index, offset, info) {
   const reference = index.templateReferences.find(reference => offset >= reference.start && offset < reference.end)
   if (!reference || !info) {
     return null
   }
+  const span = { start: reference.start, length: reference.end - reference.start }
+  if (reference.kind === 'component') {
+    return { markdown: componentTable(index, reference.tag, info), span }
+  }
   const entry = reference.kind === 'event' ? info.events.find(event => kebab(event.name) === kebab(reference.name)) :
     info.props.find(prop => camel(prop.name) === camel(reference.name || ''))
   if (!entry) {
-    return reference.kind === 'component' && info.documentation ? { text: info.documentation,
-      span: { start: reference.start, length: reference.end - reference.start } } : null
+    return null
   }
   return { text: reference.kind === 'event' ? entry.signature || entry.name : propDetail(entry),
-    documentation: entry.documentation, span: { start: reference.start, length: reference.end - reference.start } }
+    documentation: entry.documentation, span }
 }
 
 module.exports = { templateContext, metadataCompletions, metadataHover }

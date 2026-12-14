@@ -16,11 +16,17 @@ let vscodeLoads = 0
 const registrations = []
 const disposable = () => ({ dispose() {} })
 const host = {
+  EventEmitter: class { event = disposable; dispose() {} },
   commands: { registerCommand: disposable },
   CodeActionKind: { QuickFix: {}, SourceOrganizeImports: {}, Source: { append: () => ({}) } },
   CodeActionTriggerKind: { Invoked: 1, Automatic: 2 },
   window: { onDidChangeActiveTextEditor: disposable, onDidChangeTextEditorSelection: disposable },
   languages: {
+    registerInlayHintsProvider(selector, provider) {
+      assert.equal(typeof provider.provideInlayHints, 'function')
+      registrations.push('InlayHints')
+      return disposable()
+    },
     registerDefinitionProvider(selector, provider) {
       assert.equal(typeof provider.provideDefinition, 'function')
       registrations.push('definition')
@@ -67,6 +73,7 @@ assert.equal(typeof entry.exports.deactivate, 'function')
 const context = { subscriptions: [] }
 entry.exports.activate(context)
 assert.deepEqual(registrations.sort(), [
+  'InlayHints',
   'DocumentSymbol', 'Hover', 'SignatureHelp', 'Reference', 'Rename',
   'DocumentFormattingEdit', 'Color', 'LinkedEditingRange',
   'DocumentLink', 'DocumentHighlight', 'FoldingRange', 'SelectionRange', 'CodeActions',

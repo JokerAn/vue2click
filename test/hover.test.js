@@ -53,6 +53,7 @@ function harness(t, resolve, answers = {}) {
     dispose() {}, close() {}, invalidate() {}, configDocumentChanged() {}
   }
   const vscode = {
+    EventEmitter: class { event = disposable; dispose() {} },
     Uri: { file: fsPath => ({ fsPath }) },
     Range,
     Position: class {
@@ -84,6 +85,7 @@ function harness(t, resolve, answers = {}) {
     ProgressLocation: { Notification: 15 },
     commands: { registerCommand(name, run) { registeredCommands[name] = run; return disposable() } },
     window: {
+      visibleTextEditors: [],
       activeTextEditor: undefined,
       onDidChangeActiveTextEditor: disposable, onDidChangeTextEditorSelection: disposable,
       withProgress: (options, task) => task({ report() {} }, { isCancellationRequested: false }),
